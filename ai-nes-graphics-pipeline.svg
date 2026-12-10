@@ -1,0 +1,513 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1240" height="1876" viewBox="0 0 1240 1876" version="1.1" role="img" aria-labelledby="diagram-title diagram-description">
+  <title id="diagram-title">From cartridge to canvas — the ai-NES graphics pipeline</title>
+  <desc id="diagram-description">Technical companion for the NTSC NES. Read top to bottom from PRG instructions and CPU timing through parallel background and sprite fetches, pixel priority and palette RAM. Output splits into the original 2C02 composite signal and the ai-NES browser framebuffer. The final section shows the PPU data and address paths, MMC3 A12 IRQs, MMC2 latch updates and MMC5 fetch-count bank selection. Named layers contain editable text and vector shapes. JavaScript source labels link to pinned GitHub lines. The architecture and technical guides link to the local documentation.</desc>
+  <defs>
+    <style type="text/css">
+text { font-family: 'Inter', 'Arial', 'Liberation Sans', sans-serif; }
+.mono { font-family: 'IBM Plex Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace; }
+.link { text-decoration: underline; }
+a:hover text { text-decoration: underline; }
+</style>
+    <marker id="arrow-ink" viewBox="0 0 9 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 8 4 L 0 8 Z" fill="#587780"/>
+    </marker>
+    <marker id="arrow-light" viewBox="0 0 9 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 8 4 L 0 8 Z" fill="#A4C9CB"/>
+    </marker>
+    <marker id="arrow-mint" viewBox="0 0 9 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 8 4 L 0 8 Z" fill="#006C70"/>
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 9 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 8 4 L 0 8 Z" fill="#865100"/>
+    </marker>
+  </defs>
+  <g id="page" inkscape:groupmode="layer" inkscape:label="Page background">
+    <rect x="0" y="0" width="1240" height="1876" fill="#F6F7F2"/>
+  </g>
+  <g id="title-and-example" inkscape:groupmode="layer" inkscape:label="Title and layer-composition illustration">
+    <rect x="0" y="0" width="1240" height="162" fill="#10263A"/>
+    <text x="44" y="37" fill="#80E3CE" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.65">ai-NES   /   GRAPHICS ARCHITECTURE</text>
+    <text x="42" y="97" fill="#FFFFFF" font-size="57" font-weight="700" text-anchor="start" letter-spacing="-1.9">From cartridge to canvas</text>
+    <text x="45" y="136" fill="#DBE7E7" font-size="21" font-weight="400" text-anchor="start">The NTSC graphics pipeline in NES hardware and JavaScript.</text>
+    <g id="example-bg">
+      <rect x="900" y="38" width="70" height="70" rx="2" fill="none" stroke="#5E7886" stroke-width="1"/>
+      <rect x="903" y="41" width="64" height="8" fill="#0C4B59"/>
+      <rect x="903" y="49" width="16" height="8" fill="#0C4B59"/>
+      <rect x="919" y="49" width="24" height="8" fill="#007C8D"/>
+      <rect x="943" y="49" width="24" height="8" fill="#0C4B59"/>
+      <rect x="903" y="57" width="8" height="8" fill="#0C4B59"/>
+      <rect x="911" y="57" width="40" height="8" fill="#007C8D"/>
+      <rect x="951" y="57" width="16" height="8" fill="#0C4B59"/>
+      <rect x="903" y="65" width="56" height="8" fill="#007C8D"/>
+      <rect x="959" y="65" width="8" height="8" fill="#0C4B59"/>
+      <rect x="903" y="73" width="64" height="8" fill="#007C8D"/>
+      <rect x="903" y="81" width="16" height="8" fill="#48CDDE"/>
+      <rect x="919" y="81" width="8" height="8" fill="#0C4B59"/>
+      <rect x="927" y="81" width="24" height="8" fill="#48CDDE"/>
+      <rect x="951" y="81" width="8" height="8" fill="#0C4B59"/>
+      <rect x="959" y="81" width="8" height="8" fill="#48CDDE"/>
+      <rect x="903" y="89" width="24" height="8" fill="#48CDDE"/>
+      <rect x="927" y="89" width="8" height="8" fill="#0C4B59"/>
+      <rect x="935" y="89" width="32" height="8" fill="#48CDDE"/>
+      <rect x="903" y="97" width="64" height="8" fill="#48CDDE"/>
+      <text x="935" y="130" fill="#D0E4E6" font-size="13" font-weight="700" text-anchor="middle" class="mono ">BG</text>
+    </g>
+    <g id="example-sprite">
+      <rect x="1012" y="38" width="70" height="70" rx="2" fill="none" stroke="#5E7886" stroke-width="1"/>
+      <rect x="1015" y="41" width="8" height="8" fill="#263E4D"/>
+      <rect x="1023" y="41" width="8" height="8" fill="#324C59"/>
+      <rect x="1031" y="41" width="8" height="8" fill="#263E4D"/>
+      <rect x="1039" y="41" width="8" height="8" fill="#324C59"/>
+      <rect x="1047" y="41" width="8" height="8" fill="#263E4D"/>
+      <rect x="1055" y="41" width="8" height="8" fill="#324C59"/>
+      <rect x="1063" y="41" width="8" height="8" fill="#263E4D"/>
+      <rect x="1071" y="41" width="8" height="8" fill="#324C59"/>
+      <rect x="1015" y="49" width="8" height="8" fill="#324C59"/>
+      <rect x="1023" y="49" width="8" height="8" fill="#263E4D"/>
+      <rect x="1031" y="49" width="8" height="8" fill="#324C59"/>
+      <rect x="1039" y="49" width="16" height="8" fill="#EA9E22"/>
+      <rect x="1055" y="49" width="8" height="8" fill="#263E4D"/>
+      <rect x="1063" y="49" width="8" height="8" fill="#324C59"/>
+      <rect x="1071" y="49" width="8" height="8" fill="#263E4D"/>
+      <rect x="1015" y="57" width="8" height="8" fill="#263E4D"/>
+      <rect x="1023" y="57" width="8" height="8" fill="#324C59"/>
+      <rect x="1031" y="57" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1039" y="57" width="16" height="8" fill="#F7D8A5"/>
+      <rect x="1055" y="57" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1063" y="57" width="8" height="8" fill="#263E4D"/>
+      <rect x="1071" y="57" width="8" height="8" fill="#324C59"/>
+      <rect x="1015" y="65" width="8" height="8" fill="#324C59"/>
+      <rect x="1023" y="65" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1031" y="65" width="32" height="8" fill="#F7D8A5"/>
+      <rect x="1063" y="65" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1071" y="65" width="8" height="8" fill="#263E4D"/>
+      <rect x="1015" y="73" width="8" height="8" fill="#263E4D"/>
+      <rect x="1023" y="73" width="8" height="8" fill="#324C59"/>
+      <rect x="1031" y="73" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1039" y="73" width="16" height="8" fill="#F7D8A5"/>
+      <rect x="1055" y="73" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1063" y="73" width="8" height="8" fill="#263E4D"/>
+      <rect x="1071" y="73" width="8" height="8" fill="#324C59"/>
+      <rect x="1015" y="81" width="8" height="8" fill="#324C59"/>
+      <rect x="1023" y="81" width="8" height="8" fill="#263E4D"/>
+      <rect x="1031" y="81" width="8" height="8" fill="#324C59"/>
+      <rect x="1039" y="81" width="16" height="8" fill="#EA9E22"/>
+      <rect x="1055" y="81" width="8" height="8" fill="#263E4D"/>
+      <rect x="1063" y="81" width="8" height="8" fill="#324C59"/>
+      <rect x="1071" y="81" width="8" height="8" fill="#263E4D"/>
+      <rect x="1015" y="89" width="8" height="8" fill="#263E4D"/>
+      <rect x="1023" y="89" width="8" height="8" fill="#324C59"/>
+      <rect x="1031" y="89" width="8" height="8" fill="#263E4D"/>
+      <rect x="1039" y="89" width="8" height="8" fill="#324C59"/>
+      <rect x="1047" y="89" width="8" height="8" fill="#263E4D"/>
+      <rect x="1055" y="89" width="8" height="8" fill="#324C59"/>
+      <rect x="1063" y="89" width="8" height="8" fill="#263E4D"/>
+      <rect x="1071" y="89" width="8" height="8" fill="#324C59"/>
+      <rect x="1015" y="97" width="8" height="8" fill="#324C59"/>
+      <rect x="1023" y="97" width="8" height="8" fill="#263E4D"/>
+      <rect x="1031" y="97" width="8" height="8" fill="#324C59"/>
+      <rect x="1039" y="97" width="8" height="8" fill="#263E4D"/>
+      <rect x="1047" y="97" width="8" height="8" fill="#324C59"/>
+      <rect x="1055" y="97" width="8" height="8" fill="#263E4D"/>
+      <rect x="1063" y="97" width="8" height="8" fill="#324C59"/>
+      <rect x="1071" y="97" width="8" height="8" fill="#263E4D"/>
+      <text x="1047" y="130" fill="#D0E4E6" font-size="13" font-weight="700" text-anchor="middle" class="mono ">SPRITE</text>
+    </g>
+    <g id="example-mix">
+      <rect x="1124" y="38" width="70" height="70" rx="2" fill="none" stroke="#5E7886" stroke-width="1"/>
+      <rect x="1127" y="41" width="64" height="8" fill="#0C4B59"/>
+      <rect x="1127" y="49" width="16" height="8" fill="#0C4B59"/>
+      <rect x="1143" y="49" width="8" height="8" fill="#007C8D"/>
+      <rect x="1151" y="49" width="16" height="8" fill="#EA9E22"/>
+      <rect x="1167" y="49" width="24" height="8" fill="#0C4B59"/>
+      <rect x="1127" y="57" width="8" height="8" fill="#0C4B59"/>
+      <rect x="1135" y="57" width="8" height="8" fill="#007C8D"/>
+      <rect x="1143" y="57" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1151" y="57" width="16" height="8" fill="#F7D8A5"/>
+      <rect x="1167" y="57" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1175" y="57" width="16" height="8" fill="#0C4B59"/>
+      <rect x="1127" y="65" width="8" height="8" fill="#007C8D"/>
+      <rect x="1135" y="65" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1143" y="65" width="32" height="8" fill="#F7D8A5"/>
+      <rect x="1175" y="65" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1183" y="65" width="8" height="8" fill="#0C4B59"/>
+      <rect x="1127" y="73" width="16" height="8" fill="#007C8D"/>
+      <rect x="1143" y="73" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1151" y="73" width="16" height="8" fill="#F7D8A5"/>
+      <rect x="1167" y="73" width="8" height="8" fill="#EA9E22"/>
+      <rect x="1175" y="73" width="16" height="8" fill="#007C8D"/>
+      <rect x="1127" y="81" width="16" height="8" fill="#48CDDE"/>
+      <rect x="1143" y="81" width="8" height="8" fill="#0C4B59"/>
+      <rect x="1151" y="81" width="16" height="8" fill="#EA9E22"/>
+      <rect x="1167" y="81" width="8" height="8" fill="#48CDDE"/>
+      <rect x="1175" y="81" width="8" height="8" fill="#0C4B59"/>
+      <rect x="1183" y="81" width="8" height="8" fill="#48CDDE"/>
+      <rect x="1127" y="89" width="24" height="8" fill="#48CDDE"/>
+      <rect x="1151" y="89" width="8" height="8" fill="#0C4B59"/>
+      <rect x="1159" y="89" width="32" height="8" fill="#48CDDE"/>
+      <rect x="1127" y="97" width="64" height="8" fill="#48CDDE"/>
+      <text x="1159" y="130" fill="#D0E4E6" font-size="13" font-weight="700" text-anchor="middle" class="mono ">MIX</text>
+    </g>
+    <text x="991" y="81" fill="#80E3CE" font-size="22" font-weight="400" text-anchor="middle">+</text>
+    <path d="M1091 73h23" fill="none" stroke="#A4C9CB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-light)"/>
+  </g>
+  <g id="cpu-timing" inkscape:groupmode="layer" inkscape:label="Instruction and CPU bus cycle">
+    <text x="44" y="208" fill="#162738" font-size="30" font-weight="700" text-anchor="start" letter-spacing="-0.6">Instruction and bus timing</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/nes.js#L161-L178">
+      <title>nes.js 161–178</title>
+      <text x="1196" y="204" fill="#006C70" font-size="14" font-weight="500" text-anchor="end" class="mono link">nes.js 161–178</text>
+    </a>
+    <rect x="44" y="230" width="1152" height="191" rx="10" fill="#FFFFFF" stroke="#C6D1D0" stroke-width="1"/>
+    <path d="M415 246L415 406" fill="none" stroke="#C6D1D0" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="65" y="257" fill="#006C70" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">CARTRIDGE PRG ROM → RICOH 2A03</text>
+    <text x="65" y="296" fill="#162738" font-size="27" font-weight="700" text-anchor="start" letter-spacing="-0.5">Execute the game code</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/nes.js#L161-L178">
+      <title>NES.frame() → cpu.step() — source</title>
+      <text x="65" y="326" fill="#006C70" font-size="18" font-weight="500" text-anchor="start" class="mono ">NES.frame() → cpu.step()</text>
+    </a>
+    <text x="65" y="353" fill="#425969" font-size="17" font-weight="400" text-anchor="start">The CPU fetches its opcode through</text>
+    <text x="65" y="375" fill="#425969" font-size="17" font-weight="400" text-anchor="start">the mapper’s PRG address map.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/cpu.js#L583-L586">
+      <title>cpu.js 583–586</title>
+      <text x="65" y="402" fill="#006C70" font-size="14" font-weight="500" text-anchor="start" class="mono link">cpu.js 583–586</text>
+    </a>
+    <text x="438" y="257" fill="#006C70" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">ONE NTSC CPU BUS CYCLE</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/cpu.js#L275-L326">
+      <title>cpu.js 275–326</title>
+      <text x="1174" y="257" fill="#006C70" font-size="14" font-weight="500" text-anchor="end" class="mono link">cpu.js 275–326</text>
+    </a>
+    <rect x="438" y="276" width="32" height="30" rx="3" fill="#D8F2EA"/>
+    <text x="454" y="297" fill="#006C70" font-size="16" font-weight="700" text-anchor="middle" class="mono ">1</text>
+    <rect x="477" y="276" width="32" height="30" rx="3" fill="#D8F2EA"/>
+    <text x="493" y="297" fill="#006C70" font-size="16" font-weight="700" text-anchor="middle" class="mono ">2</text>
+    <rect x="516" y="276" width="32" height="30" rx="3" fill="#D8F2EA"/>
+    <text x="532" y="297" fill="#006C70" font-size="16" font-weight="700" text-anchor="middle" class="mono ">3</text>
+    <path d="M555 291h34" fill="none" stroke="#587780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-ink)"/>
+    <text x="603" y="298" fill="#162738" font-size="19" font-weight="700" text-anchor="start">Clock mapper</text>
+    <path d="M741 291h32" fill="none" stroke="#587780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-ink)"/>
+    <text x="787" y="298" fill="#162738" font-size="19" font-weight="700" text-anchor="start">Read / write</text>
+    <path d="M917 291h32" fill="none" stroke="#587780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-ink)"/>
+    <text x="963" y="298" fill="#162738" font-size="19" font-weight="700" text-anchor="start">Sample NMI / IRQ</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L295-L319">
+      <title>PPU.step() × 3 — source</title>
+      <text x="438" y="330" fill="#006C70" font-size="15" font-weight="500" text-anchor="start" class="mono ">PPU.step() × 3</text>
+    </a>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/mappers/mapper-base.js#L214-L228">
+      <title>step / cpuClock — source</title>
+      <text x="603" y="330" fill="#006C70" font-size="14.5" font-weight="500" text-anchor="start" class="mono ">step / cpuClock</text>
+    </a>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/cpu.js#L361-L381">
+      <title>_read / _write — source</title>
+      <text x="787" y="330" fill="#006C70" font-size="14.5" font-weight="500" text-anchor="start" class="mono ">_read / _write</text>
+    </a>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/cpu.js#L314-L326">
+      <title>_endCycle() — source</title>
+      <text x="963" y="330" fill="#006C70" font-size="15" font-weight="500" text-anchor="start" class="mono ">_endCycle()</text>
+    </a>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/cpu.js#L275-L312">
+      <title>_startCycle() calls ppu.clockCpuCycle(), then clocks the mapper. — source</title>
+      <text x="438" y="354" fill="#006C70" font-size="15" font-weight="500" text-anchor="start" class="mono ">_startCycle() calls ppu.clockCpuCycle(), then clocks the mapper.</text>
+    </a>
+    <path d="M438 371L1173 371" fill="none" stroke="#C6D1D0" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="438" y="398" fill="#006C70" font-size="16" font-weight="700" text-anchor="start">Clock check</text>
+    <text x="546" y="398" fill="#425969" font-size="17" font-weight="400" text-anchor="start">STA $2005 advanced 12 PPU dots in 4 CPU cycles before the scroll write.</text>
+  </g>
+  <g id="connectors" inkscape:groupmode="layer" inkscape:label="Data and timing connections" transform="translate(0 27)">
+    <path d="M236 394v26" fill="none" stroke="#587780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-ink)"/>
+    <path d="M321 537v22H919v30" fill="none" stroke="#587780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-ink)"/>
+    <path d="M919 537v22H321v30" fill="none" stroke="#587780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-ink)"/>
+    <circle cx="321" cy="559" r="3" fill="#587780"/>
+    <circle cx="919" cy="559" r="3" fill="#587780"/>
+    <path d="M321 846v25h299v27" fill="none" stroke="#006C70" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-mint)"/>
+    <path d="M919 846v25H620" fill="none" stroke="#865100" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="620" cy="871" r="3.5" fill="#006C70"/>
+    <path d="M620 1043v22H321v24" fill="none" stroke="#587780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-ink)"/>
+    <path d="M620 1065H919v24" fill="none" stroke="#587780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-ink)"/>
+    <circle cx="620" cy="1065" r="3" fill="#587780"/>
+  </g>
+  <g id="ppu-inputs" inkscape:groupmode="layer" inkscape:label="CPU-facing registers and PPU-facing cartridge memory" transform="translate(0 27)">
+    <rect x="44" y="422" width="564" height="115" rx="8" fill="#EAF0EE" stroke="#C4D0CE" stroke-width="1"/>
+    <rect x="632" y="422" width="564" height="115" rx="8" fill="#EAF0EE" stroke="#C4D0CE" stroke-width="1"/>
+    <text x="64" y="448" fill="#536977" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">CPU WRITES → PPU REGISTERS</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L765-L870">
+      <title>ppu.js 765–870</title>
+      <text x="590" y="448" fill="#006C70" font-size="14" font-weight="500" text-anchor="end" class="mono link">ppu.js 765–870</text>
+    </a>
+    <text x="64" y="477" fill="#162738" font-size="17" font-weight="400" text-anchor="start">$2000/$2001 configure rendering. $2005 sets scroll.</text>
+    <text x="64" y="500" fill="#162738" font-size="17" font-weight="400" text-anchor="start">$2006/$2007 address and write VRAM or palette RAM.</text>
+    <text x="64" y="523" fill="#162738" font-size="17" font-weight="400" text-anchor="start">$4014 starts a 256-byte OAM transfer via doDMA().</text>
+    <text x="651" y="448" fill="#536977" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">CARTRIDGE CHR ROM / RAM → PPU BUS</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L533-L599">
+      <title>ppu.js 533–599</title>
+      <text x="1178" y="448" fill="#006C70" font-size="14" font-weight="500" text-anchor="end" class="mono link">ppu.js 533–599</text>
+    </a>
+    <text x="651" y="477" fill="#162738" font-size="17" font-weight="400" text-anchor="start">Pattern addresses $0000–$1FFF go to mapper.ppuRead().</text>
+    <text x="651" y="500" fill="#162738" font-size="17" font-weight="400" text-anchor="start">Nametable and attribute reads go to readNametable().</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/mappers/mapper005.js#L441-L455">
+      <title>MMC5 nametable routing</title>
+      <text x="651" y="523" fill="#162738" font-size="17" font-weight="400" text-anchor="start">MMC5 can return a CIRAM page, ExRAM or a fill tile.</text>
+    </a>
+    <rect x="436" y="548" width="369" height="22" fill="#F6F7F2"/>
+    <text x="620" y="564" fill="#536977" font-size="14" font-weight="700" text-anchor="middle" class="mono ">RICOH 2C02  /  PPU.processScanline()</text>
+    <text x="83" y="874" fill="#006C70" font-size="15" font-weight="500" text-anchor="start" class="mono ">background bits + palette</text>
+    <text x="939" y="874" fill="#865100" font-size="15" font-weight="500" text-anchor="start" class="mono ">sprite bits + priority</text>
+  </g>
+  <g id="background-fetch" inkscape:groupmode="layer" inkscape:label="Background tile fetch" transform="translate(0 27)">
+    <rect x="44" y="591" width="564" height="255" rx="9" fill="#EFF9F4" stroke="#A2CFC3" stroke-width="1"/>
+    <rect x="45" y="607" width="5" height="49" rx="2" fill="#006C70"/>
+    <text x="65" y="620" fill="#006C70" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">BACKGROUND</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L954-L985">
+      <title>ppu.js 954–985</title>
+      <text x="588" y="620" fill="#006C70" font-size="14" font-weight="500" text-anchor="end" class="mono link">ppu.js 954–985</text>
+    </a>
+    <text x="65" y="657" fill="#162738" font-size="29" font-weight="700" text-anchor="start" letter-spacing="-0.6">Fetch one tile row</text>
+    <text x="65" y="685" fill="#425969" font-size="18" font-weight="400" text-anchor="start">Each eight-dot group reads four bytes in order.</text>
+    <rect x="65" y="705" width="114" height="49" rx="4" fill="#DCEFE7"/>
+    <text x="74" y="721" fill="#006C70" font-size="11" font-weight="700" text-anchor="start" class="mono ">PHASE 1</text>
+    <text x="74" y="743" fill="#162738" font-size="18" font-weight="600" text-anchor="start">Tile ID</text>
+    <rect x="194" y="705" width="114" height="49" rx="4" fill="#DCEFE7"/>
+    <text x="203" y="721" fill="#006C70" font-size="11" font-weight="700" text-anchor="start" class="mono ">PHASE 3</text>
+    <text x="203" y="743" fill="#162738" font-size="18" font-weight="600" text-anchor="start">Attribute</text>
+    <rect x="323" y="705" width="114" height="49" rx="4" fill="#DCEFE7"/>
+    <text x="332" y="721" fill="#006C70" font-size="11" font-weight="700" text-anchor="start" class="mono ">PHASE 5</text>
+    <text x="332" y="743" fill="#162738" font-size="18" font-weight="600" text-anchor="start">CHR low</text>
+    <rect x="452" y="705" width="114" height="49" rx="4" fill="#DCEFE7"/>
+    <text x="461" y="721" fill="#006C70" font-size="11" font-weight="700" text-anchor="start" class="mono ">PHASE 7</text>
+    <text x="461" y="743" fill="#162738" font-size="18" font-weight="600" text-anchor="start">CHR high</text>
+    <text x="65" y="782" fill="#162738" font-size="17" font-weight="400" text-anchor="start">“tile” selects the pattern. “attribute” selects its quadrant palette.</text>
+    <text x="65" y="805" fill="#162738" font-size="17" font-weight="400" text-anchor="start">Two “bg” reads supply the low and high pattern bits.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L954-L985">
+      <title>loadTileInfo() → lowBitShift / highBitShift — source</title>
+      <text x="65" y="832" fill="#006C70" font-size="15.5" font-weight="500" text-anchor="start" class="mono ">loadTileInfo() → lowBitShift / highBitShift</text>
+    </a>
+  </g>
+  <g id="sprite-fetch" inkscape:groupmode="layer" inkscape:label="Sprite evaluation and fetch" transform="translate(0 27)">
+    <rect x="632" y="591" width="564" height="255" rx="9" fill="#FFF6E9" stroke="#E0C49A" stroke-width="1"/>
+    <rect x="633" y="607" width="5" height="49" rx="2" fill="#865100"/>
+    <text x="653" y="620" fill="#865100" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">SPRITES</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L992-L1062">
+      <title>ppu.js 992–1062</title>
+      <text x="1175" y="620" fill="#865100" font-size="14" font-weight="500" text-anchor="end" class="mono link">ppu.js 992–1062</text>
+    </a>
+    <text x="653" y="657" fill="#162738" font-size="29" font-weight="700" text-anchor="start" letter-spacing="-0.6">Prepare the next scanline</text>
+    <text x="653" y="685" fill="#425969" font-size="18" font-weight="400" text-anchor="start">OAM stores 64 entries with Y, tile, attributes and X.</text>
+    <rect x="653" y="705" width="243" height="49" rx="4" fill="#F9E6C8"/>
+    <text x="663" y="721" fill="#865100" font-size="11" font-weight="700" text-anchor="start" class="mono ">DOTS 65–256</text>
+    <text x="663" y="743" fill="#162738" font-size="18" font-weight="600" text-anchor="start">Select up to 8 sprites</text>
+    <rect x="918" y="705" width="243" height="49" rx="4" fill="#F9E6C8"/>
+    <text x="928" y="721" fill="#865100" font-size="11" font-weight="700" text-anchor="start" class="mono ">DOTS 257–320</text>
+    <text x="928" y="743" fill="#162738" font-size="18" font-weight="600" text-anchor="start">Fetch sprite rows</text>
+    <text x="653" y="782" fill="#162738" font-size="17" font-weight="400" text-anchor="start">processSpriteEvaluation() fills secondaryOAM.</text>
+    <text x="653" y="805" fill="#162738" font-size="17" font-weight="400" text-anchor="start">loadSprite() reads both CHR planes in the same PPU step.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L1013-L1022">
+      <title>readVram(tileAddr, "sprite")  /  tileAddr + 8 — source</title>
+      <text x="653" y="832" fill="#865100" font-size="15.5" font-weight="500" text-anchor="start" class="mono ">readVram(tileAddr, "sprite")  /  tileAddr + 8</text>
+    </a>
+  </g>
+  <g id="pixel-composition" inkscape:groupmode="layer" inkscape:label="Pixel priority, palette and worked trace" transform="translate(0 27)">
+    <rect x="44" y="901" width="1152" height="142" rx="9" fill="#FFFFFF" stroke="#C6D1D0" stroke-width="1"/>
+    <text x="65" y="927" fill="#006C70" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">VISIBLE DOTS 1–256  /  SCANLINES 0–239</text>
+    <text x="65" y="961" fill="#162738" font-size="28" font-weight="700" text-anchor="start" letter-spacing="-0.6">Resolve one pixel</text>
+    <text x="65" y="988" fill="#425969" font-size="17" font-weight="400" text-anchor="start">The first opaque sprite in OAM order competes with the</text>
+    <text x="65" y="1011" fill="#425969" font-size="17" font-weight="400" text-anchor="start">background. Its priority bit decides when both are opaque.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L1069-L1136">
+      <title>drawPixel() uses getPixelColor() and readPaletteRam() — source</title>
+      <text x="65" y="1033" fill="#006C70" font-size="15.2" font-weight="500" text-anchor="start" class="mono ">drawPixel() uses getPixelColor() and readPaletteRam()</text>
+    </a>
+    <path d="M635 917L635 1029" fill="none" stroke="#C6D1D0" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="658" y="927" fill="#006C70" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">WORKED PIXEL  /  BOTH LAYERS OPAQUE</text>
+    <text x="658" y="960" fill="#162738" font-size="21" font-weight="600" text-anchor="start">Front sprite, palette 1, pixel value 2</text>
+    <text x="658" y="989" fill="#425969" font-size="17" font-weight="400" text-anchor="start">Slot $16 → palette RAM at $3F16 → example color $27.</text>
+    <rect x="658" y="1004" width="21" height="21" rx="3" fill="#EA9E22" stroke="#AC790D" stroke-width="1"/>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/palette-table.js#L10-L23">
+      <title>Default NTSC RGB table</title>
+      <text x="689" y="1021" fill="#162738" font-size="16" font-weight="400" text-anchor="start">palTable.getEntry(0x27) → #EA9E22 (no emphasis)</text>
+    </a>
+  </g>
+  <g id="display-paths" inkscape:groupmode="layer" inkscape:label="Console and browser display outputs" transform="translate(0 27)">
+    <rect x="44" y="1092" width="564" height="162" rx="9" fill="#FFFFFF" stroke="#C6D1D0" stroke-width="1"/>
+    <rect x="632" y="1092" width="564" height="162" rx="9" fill="#FFFFFF" stroke="#C6D1D0" stroke-width="1"/>
+    <text x="65" y="1119" fill="#425969" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">ORIGINAL NES  /  ANALOG OUTPUT</text>
+    <text x="653" y="1119" fill="#006C70" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">ai-NES  /  DIGITAL OUTPUT</text>
+    <text x="65" y="1156" fill="#162738" font-size="28" font-weight="700" text-anchor="start" letter-spacing="-0.6">NTSC composite → CRT</text>
+    <text x="65" y="1186" fill="#425969" font-size="17" font-weight="400" text-anchor="start">The 2C02 encodes color and sync into the video signal.</text>
+    <text x="65" y="1209" fill="#425969" font-size="17" font-weight="400" text-anchor="start">The television decodes it and scans the picture onto</text>
+    <text x="65" y="1232" fill="#425969" font-size="17" font-weight="400" text-anchor="start">the phosphor screen, one line at a time.</text>
+    <g id="crt-icon">
+      <rect x="518" y="1108" width="67" height="46" rx="6" fill="#E7EDE8" stroke="#425969" stroke-width="1.5"/>
+      <rect x="524" y="1114" width="45" height="32" rx="4" fill="#1D3E44"/>
+      <rect x="532.0" y="1116.0" width="28.0" height="3.5" fill="#0C4B59"/>
+      <rect x="532.0" y="1119.5" width="7.0" height="3.5" fill="#0C4B59"/>
+      <rect x="539.0" y="1119.5" width="3.5" height="3.5" fill="#007C8D"/>
+      <rect x="542.5" y="1119.5" width="7.0" height="3.5" fill="#EA9E22"/>
+      <rect x="549.5" y="1119.5" width="10.5" height="3.5" fill="#0C4B59"/>
+      <rect x="532.0" y="1123.0" width="3.5" height="3.5" fill="#0C4B59"/>
+      <rect x="535.5" y="1123.0" width="3.5" height="3.5" fill="#007C8D"/>
+      <rect x="539.0" y="1123.0" width="3.5" height="3.5" fill="#EA9E22"/>
+      <rect x="542.5" y="1123.0" width="7.0" height="3.5" fill="#F7D8A5"/>
+      <rect x="549.5" y="1123.0" width="3.5" height="3.5" fill="#EA9E22"/>
+      <rect x="553.0" y="1123.0" width="7.0" height="3.5" fill="#0C4B59"/>
+      <rect x="532.0" y="1126.5" width="3.5" height="3.5" fill="#007C8D"/>
+      <rect x="535.5" y="1126.5" width="3.5" height="3.5" fill="#EA9E22"/>
+      <rect x="539.0" y="1126.5" width="14.0" height="3.5" fill="#F7D8A5"/>
+      <rect x="553.0" y="1126.5" width="3.5" height="3.5" fill="#EA9E22"/>
+      <rect x="556.5" y="1126.5" width="3.5" height="3.5" fill="#0C4B59"/>
+      <rect x="532.0" y="1130.0" width="7.0" height="3.5" fill="#007C8D"/>
+      <rect x="539.0" y="1130.0" width="3.5" height="3.5" fill="#EA9E22"/>
+      <rect x="542.5" y="1130.0" width="7.0" height="3.5" fill="#F7D8A5"/>
+      <rect x="549.5" y="1130.0" width="3.5" height="3.5" fill="#EA9E22"/>
+      <rect x="553.0" y="1130.0" width="7.0" height="3.5" fill="#007C8D"/>
+      <rect x="532.0" y="1133.5" width="7.0" height="3.5" fill="#48CDDE"/>
+      <rect x="539.0" y="1133.5" width="3.5" height="3.5" fill="#0C4B59"/>
+      <rect x="542.5" y="1133.5" width="7.0" height="3.5" fill="#EA9E22"/>
+      <rect x="549.5" y="1133.5" width="3.5" height="3.5" fill="#48CDDE"/>
+      <rect x="553.0" y="1133.5" width="3.5" height="3.5" fill="#0C4B59"/>
+      <rect x="556.5" y="1133.5" width="3.5" height="3.5" fill="#48CDDE"/>
+      <rect x="532.0" y="1137.0" width="10.5" height="3.5" fill="#48CDDE"/>
+      <rect x="542.5" y="1137.0" width="3.5" height="3.5" fill="#0C4B59"/>
+      <rect x="546.0" y="1137.0" width="14.0" height="3.5" fill="#48CDDE"/>
+      <rect x="532.0" y="1140.5" width="28.0" height="3.5" fill="#48CDDE"/>
+      <circle cx="577" cy="1121" r="2.5" fill="#425969"/>
+      <circle cx="577" cy="1131" r="2.5" fill="#425969"/>
+      <path d="M532 1158L572 1158" fill="none" stroke="#425969" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="653" y="1156" fill="#162738" font-size="28" font-weight="700" text-anchor="start" letter-spacing="-0.6">Framebuffer → canvas</text>
+    <text x="653" y="1184" fill="#425969" font-size="17" font-weight="400" text-anchor="start">At line 240, sendFrame() hands off 256 × 240 RGB pixels.</text>
+    <text x="653" y="1207" fill="#425969" font-size="17" font-weight="400" text-anchor="start">onFrame() copies them. The animation loop builds RGBA</text>
+    <text x="653" y="1230" fill="#425969" font-size="17" font-weight="400" text-anchor="start">ImageData and calls putImageData().</text>
+    <g id="canvas-icon">
+      <rect x="1106" y="1108" width="68" height="48" rx="4" fill="#E5F2EF" stroke="#006C70" stroke-width="1.5"/>
+      <path d="M1107 1118L1173 1118" fill="none" stroke="#006C70" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="1113" cy="1113" r="1.3" fill="#006C70"/>
+      <circle cx="1118" cy="1113" r="1.3" fill="#006C70"/>
+      <circle cx="1123" cy="1113" r="1.3" fill="#006C70"/>
+      <rect x="1125.0" y="1122.0" width="28.8" height="3.6" fill="#0C4B59"/>
+      <rect x="1125.0" y="1125.6" width="7.2" height="3.6" fill="#0C4B59"/>
+      <rect x="1132.2" y="1125.6" width="3.6" height="3.6" fill="#007C8D"/>
+      <rect x="1135.8" y="1125.6" width="7.2" height="3.6" fill="#EA9E22"/>
+      <rect x="1143.0" y="1125.6" width="10.8" height="3.6" fill="#0C4B59"/>
+      <rect x="1125.0" y="1129.2" width="3.6" height="3.6" fill="#0C4B59"/>
+      <rect x="1128.6" y="1129.2" width="3.6" height="3.6" fill="#007C8D"/>
+      <rect x="1132.2" y="1129.2" width="3.6" height="3.6" fill="#EA9E22"/>
+      <rect x="1135.8" y="1129.2" width="7.2" height="3.6" fill="#F7D8A5"/>
+      <rect x="1143.0" y="1129.2" width="3.6" height="3.6" fill="#EA9E22"/>
+      <rect x="1146.6" y="1129.2" width="7.2" height="3.6" fill="#0C4B59"/>
+      <rect x="1125.0" y="1132.8" width="3.6" height="3.6" fill="#007C8D"/>
+      <rect x="1128.6" y="1132.8" width="3.6" height="3.6" fill="#EA9E22"/>
+      <rect x="1132.2" y="1132.8" width="14.4" height="3.6" fill="#F7D8A5"/>
+      <rect x="1146.6" y="1132.8" width="3.6" height="3.6" fill="#EA9E22"/>
+      <rect x="1150.2" y="1132.8" width="3.6" height="3.6" fill="#0C4B59"/>
+      <rect x="1125.0" y="1136.4" width="7.2" height="3.6" fill="#007C8D"/>
+      <rect x="1132.2" y="1136.4" width="3.6" height="3.6" fill="#EA9E22"/>
+      <rect x="1135.8" y="1136.4" width="7.2" height="3.6" fill="#F7D8A5"/>
+      <rect x="1143.0" y="1136.4" width="3.6" height="3.6" fill="#EA9E22"/>
+      <rect x="1146.6" y="1136.4" width="7.2" height="3.6" fill="#007C8D"/>
+      <rect x="1125.0" y="1140.0" width="7.2" height="3.6" fill="#48CDDE"/>
+      <rect x="1132.2" y="1140.0" width="3.6" height="3.6" fill="#0C4B59"/>
+      <rect x="1135.8" y="1140.0" width="7.2" height="3.6" fill="#EA9E22"/>
+      <rect x="1143.0" y="1140.0" width="3.6" height="3.6" fill="#48CDDE"/>
+      <rect x="1146.6" y="1140.0" width="3.6" height="3.6" fill="#0C4B59"/>
+      <rect x="1150.2" y="1140.0" width="3.6" height="3.6" fill="#48CDDE"/>
+      <rect x="1125.0" y="1143.6" width="10.8" height="3.6" fill="#48CDDE"/>
+      <rect x="1135.8" y="1143.6" width="3.6" height="3.6" fill="#0C4B59"/>
+      <rect x="1139.4" y="1143.6" width="14.4" height="3.6" fill="#48CDDE"/>
+      <rect x="1125.0" y="1147.2" width="28.8" height="3.6" fill="#48CDDE"/>
+    </g>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L1395-L1407">
+      <title>ppu.js 1395–1407</title>
+      <text x="653" y="1247" fill="#006C70" font-size="14" font-weight="500" text-anchor="start" class="mono link">ppu.js 1395–1407</text>
+    </a>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/nes-init.js#L326-L335">
+      <title>nes-init.js 326–335</title>
+      <text x="1175" y="1247" fill="#006C70" font-size="14" font-weight="500" text-anchor="end" class="mono link">nes-init.js 326–335</text>
+    </a>
+    <text x="44" y="1285" fill="#006C70" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">NTSC RASTER</text>
+    <text x="189" y="1286" fill="#425969" font-size="18" font-weight="400" text-anchor="start">341 dots per line · 262 lines per frame · rendering skips one pre-render dot on odd frames.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L1348-L1361">
+      <title>ppu.js 1348–1361</title>
+      <text x="1196" y="1286" fill="#006C70" font-size="14" font-weight="500" text-anchor="end" class="mono link">ppu.js 1348–1361</text>
+    </a>
+  </g>
+  <g id="mapper-contract" inkscape:groupmode="layer" inkscape:label="PPU data and address paths and mapper behavior" transform="translate(0 57)">
+    <rect x="0" y="1280" width="1240" height="437" fill="#10263A"/>
+    <text x="44" y="1314" fill="#80E3CE" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">PPU BUS  /  CARTRIDGE MAPPERS</text>
+    <text x="44" y="1360" fill="#FFFFFF" font-size="37" font-weight="700" text-anchor="start" letter-spacing="-0.9">How a cartridge changes the picture</text>
+    <text x="44" y="1394" fill="#DCE8EA" font-size="20" font-weight="400" text-anchor="start">The PPU supplies the address, the fetch type and the dot. Each mapper interprets the bus events it needs.</text>
+    <path d="M44 1416L1196 1416" fill="none" stroke="#416070" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="44" y="1443" fill="#F6BD66" font-size="12.8" font-weight="700" text-anchor="start" letter-spacing="1.65">DATA ACCESS  /  readVram()</text>
+    <text x="44" y="1473" fill="#FFFFFF" font-size="18" font-weight="400" text-anchor="start">Pattern reads call ppuRead(). Nametable reads call</text>
+    <text x="44" y="1499" fill="#FFFFFF" font-size="18" font-weight="400" text-anchor="start">readNametable(). MMC5 tracks both in _mapperReadVram().</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/mappers/mapper005.js#L858-L868">
+      <title>mapper005.js 858–868</title>
+      <text x="44" y="1526" fill="#F5CC8A" font-size="14" font-weight="500" text-anchor="start" class="mono link">mapper005.js 858–868</text>
+    </a>
+    <path d="M610 1434L610 1531" fill="none" stroke="#416070" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="634" y="1443" fill="#80E3CE" font-size="12.8" font-weight="700" text-anchor="start" letter-spacing="1.65">ADDRESS NOTIFICATION  /  setBusAddress()</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L533-L546">
+      <title>hasVramAddressHook → notifyVramAddressChange() — source</title>
+      <text x="634" y="1473" fill="#AFF0DE" font-size="16.5" font-weight="500" text-anchor="start" class="mono ">hasVramAddressHook → notifyVramAddressChange()</text>
+    </a>
+    <text x="634" y="1499" fill="#FFFFFF" font-size="17.5" font-weight="400" text-anchor="start">The mapper gets the 14-bit address and current PPU clock.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/ppu.js#L412-L572">
+      <title>ppu.js 412–429, 533–572</title>
+      <text x="634" y="1526" fill="#AFF0DE" font-size="14" font-weight="500" text-anchor="start" class="mono link">ppu.js 412–429, 533–572</text>
+    </a>
+    <path d="M44 1548L1196 1548" fill="none" stroke="#416070" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="44" y="1586" fill="#FFFFFF" font-size="23" font-weight="700" text-anchor="start" letter-spacing="-0.35">MMC3 · raster IRQ</text>
+    <text x="44" y="1616" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">During rendering, an A12 rise after</text>
+    <text x="44" y="1638" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">at least 8 PPU clocks low reloads or</text>
+    <text x="44" y="1660" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">decrements the mapper’s IRQ counter.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/mappers/mapper004.js#L229-L356">
+      <title>mapper004.js 229–253, 337–356</title>
+      <text x="44" y="1685" fill="#AFF0DE" font-size="14" font-weight="500" text-anchor="start" class="mono link">mapper004.js 229–253, 337–356</text>
+    </a>
+    <text x="437" y="1586" fill="#FFFFFF" font-size="23" font-weight="700" text-anchor="start" letter-spacing="-0.35">MMC2 · CHR latch</text>
+    <text x="437" y="1616" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">A fetch at $0FD8 or $0FE8 changes</text>
+    <text x="437" y="1638" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">the left latch. The next address event</text>
+    <text x="437" y="1660" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">applies the selected 4 KB CHR page.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/mappers/mapper009.js#L101-L121">
+      <title>mapper009.js 101–121</title>
+      <text x="437" y="1685" fill="#AFF0DE" font-size="14" font-weight="500" text-anchor="start" class="mono link">mapper009.js 101–121</text>
+    </a>
+    <text x="829" y="1586" fill="#FFFFFF" font-size="23" font-weight="700" text-anchor="start" letter-spacing="-0.35">MMC5 · CHR bank sets</text>
+    <text x="829" y="1616" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">With 8×16 sprites, MMC5 tracks fetches.</text>
+    <text x="829" y="1638" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">In-frame counts 32–39 select set A for</text>
+    <text x="829" y="1660" fill="#D6E3E7" font-size="16.6" font-weight="400" text-anchor="start">sprites. Other counts select set B for BG.</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/mappers/mapper005.js#L330-L365">
+      <title>mapper005.js 330–365</title>
+      <text x="829" y="1685" fill="#AFF0DE" font-size="14" font-weight="500" text-anchor="start" class="mono link">mapper005.js 330–365</text>
+    </a>
+    <path d="M415 1570L415 1702" fill="none" stroke="#416070" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M807 1570L807 1702" fill="none" stroke="#416070" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/blob/91d7e2429f1a4518c1f1f83e1ab6994106dfa179/ai-nes/src/mappers/mapper005.js#L523-L539">
+      <title>Fetch counter · mapper005.js 523–539</title>
+      <text x="829" y="1707" fill="#AFF0DE" font-size="14" font-weight="500" text-anchor="start" class="mono link">Fetch counter · mapper005.js 523–539</text>
+    </a>
+  </g>
+  <g id="sources" inkscape:groupmode="layer" inkscape:label="Source key and hardware references" transform="translate(0 72)">
+    <text x="44" y="1736" fill="#536977" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.65">EVIDENCE</text>
+    <text x="154" y="1736" fill="#162738" font-size="17" font-weight="400" text-anchor="start">Source links point to JavaScript inspected at commit</text>
+    <a target="_blank" xlink:href="https://github.com/ZeroGlitchX/ai-NES/commit/91d7e2429f1a4518c1f1f83e1ab6994106dfa179">
+      <title>91d7e24</title>
+      <text x="583" y="1736" fill="#006C70" font-size="14" font-weight="500" text-anchor="start" class="mono link">91d7e24</text>
+    </a>
+    <text x="683" y="1736" fill="#425969" font-size="16" font-weight="400" text-anchor="start">Clock and pixel examples were checked in isolation.</text>
+    <a target="_blank" xlink:href="docs/ARCHITECTURE.md">
+      <title>ARCHITECTURE.md</title>
+      <text x="44" y="1773" fill="#006C70" font-size="14" font-weight="500" text-anchor="start" class="mono link">ARCHITECTURE.md</text>
+    </a>
+    <a target="_blank" xlink:href="docs/TECHNICAL-v2.md">
+      <title>TECHNICAL-v2.md</title>
+      <text x="259" y="1773" fill="#006C70" font-size="14" font-weight="500" text-anchor="start" class="mono link">TECHNICAL-v2.md</text>
+    </a>
+    <a target="_blank" xlink:href="https://www.nesdev.org/wiki/PPU_rendering">
+      <title>NESdev · PPU rendering</title>
+      <text x="460" y="1773" fill="#006C70" font-size="14" font-weight="500" text-anchor="start" class="mono link">NESdev · PPU rendering</text>
+    </a>
+    <a target="_blank" xlink:href="https://www.nesdev.org/wiki/NTSC_video">
+      <title>NESdev · NTSC video</title>
+      <text x="766" y="1773" fill="#006C70" font-size="14" font-weight="500" text-anchor="start" class="mono link">NESdev · NTSC video</text>
+    </a>
+  </g>
+</svg>
