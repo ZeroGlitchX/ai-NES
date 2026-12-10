@@ -1,172 +1,141 @@
 # ai-NES Architecture
 
-This document details the architectural decisions behind ai-NES, specifically focusing on the **Capability-Driven Mapper System**, the **CPU-Driven Timing Model**, and the **AudioWorklet Pipeline** as implemented in the current codebase.
+The CPU advances the PPU and cartridge mapper on each timed bus access. The PPU supplies the addresses it fetches, and each mapper decides how its board responds. The APU uses the elapsed CPU cycles to generate sound for the browser's AudioWorklet. Follow a CPU write through to the displayed pixel in the [graphics pipeline diagram](../ai-nes-graphics-pipeline.svg).
 
-## 1. Capability-Driven Mapper System
+## 1. PPU and mapper interface
 
-Traditional NES emulators often rely on "Monolithic Switch Statements" or "Mapper ID Checks" scattered throughout the PPU and CPU cores. For example:
+### Capability-driven mapper system
 
-```javascript
-// Traditional (Bad) Approach in PPU
-if (this.mapper.id === 4 || this.mapper.id === 6) {
-    this.mapper.clockIrq();
-}
-if (this.mapper.id === 9) {
-    this.mapper.latchChr();
-}
-```
+The CPU and PPU are mapper-agnostic. The factory resolves the cartridge's mapper and submapper when the ROM loads, and the cores then call methods on that instance. For example, mapper 47 inherits MMC3's A12 interrupt logic and overrides PRG and CHR page selection for its switchable block. The PPU uses the same fetch code for both boards. [Factory lookup](../src/mappers/mapper-factory.js#L97-L118) · [Mapper 47](../src/mappers/mapper047.js#L9-L32)
 
-This approach is fragile. Adding a new mapper requires modifying the core PPU logic, risking regressions for every other game.
+To add a board that uses existing bus events, implement its behavior in a mapper class and register the class with `registerMapper(mapperId, mapperClass, submapperId)`. The submapper argument is optional. For example, `registerMapper(4, Mapper006, 1)` selects the MMC6 class for mapper 4, submapper 1. [Mapper registration](../src/mappers/mapper-factory.js#L75-L86) · [Built-in boards](../src/mappers/mapper-factory.js#L120-L139)
 
-### The ai-NES Approach
+An **address notification** lets a board observe the bus before the PPU reads or writes data. A **data access** asks the board for a byte or sends it a write. MMC2 opts into notifications to update its CHR latch and inherits the base CHR reader. MMC5 overrides the data access methods to interpret the sequence of reads. [MMC2 opt-in](../src/mappers/mapper009.js#L18-L20) · [Base CHR reader](../src/mappers/mapper-base.js#L1018-L1024) · [MMC5 read methods](../src/mappers/mapper005.js#L858-L871)
 
-ai-NES inverts this dependency. The PPU and CPU are **mapper-agnostic**. They do not know or care which mapper ID is loaded. Instead, they interact with mappers through a defined set of **Behavioral Capabilities** and **guarded hook calls**.
+| Event | What the PPU does |
+| --- | --- |
+| Bus address | `setBusAddress()` masks the address to 14 bits, checks the A12 fallback, records the address, then calls `notifyVramAddressChange(addr, mapperContext)` if `hasVramAddressHook` is set and the method exists. Repeating the same address still sends a notification. |
+| Pattern data, `$0000–$1FFF` | `readVram()` and `writeVram()` call `ppuRead(addr, fetchType, ctx)` and `ppuWrite(addr, value, fetchType, ctx)` when present. An unanswered pattern read returns zero. |
+| Nametable data, `$2000–$3EFF` | The PPU calls `readNametable(addr, fetchType, ctx)` or `setNametableByte(addr, value, ctx)` when present. A null or undefined read, or an unhandled write, falls back to mirrored PPU memory. BaseMapper supplies both methods. |
+| Palette data, `$3F00–$3FFF` | The PPU handles palette RAM. Pixel lookup goes directly to `readPaletteRam()`. |
 
-### How It Works
+The PPU labels background pattern reads `bg`, background nametable and attribute reads `tile` and `attribute`, sprite fetches `sprite`, and CPU-port accesses `cpu`. The mapper context (`ctx` above) is a reused object with the PPU clock, scanline, dot, scroll registers, control and mask state, bus address, and CIRAM page accessors. [Context](../src/ppu.js#L412-L429) · [Background fetches](../src/ppu.js#L954-L985) · [Sprite fetches](../src/ppu.js#L992-L1051)
 
-1.  **Declaration:** When a mapper is instantiated, it sets boolean flags indicating which hardware features it supports. Some flags are set automatically by the base class (e.g., `hasVramAddressHook` is set when a mapper overrides `enableVramAddressHook()`).
-2.  **Contract:** If a mapper sets a flag or implements a hook method, it **must** provide a correct implementation.
-3.  **Execution:** The PPU checks the *capability* or *method presence*, not the *ID*.
+`setBusAddress()` checks both the board's opt-in flag and the callback. Each call to `readVram()` sets the bus address before it asks for data. These excerpts show the two guards in the order a nametable read encounters them. [PPU bus dispatch](../src/ppu.js#L533-L572)
 
 ```javascript
-// AI-NES Approach in PPU — flag-gated hook
-if (mapper.hasVramAddressHook) {
-    mapper.notifyVramAddressChange(addr, mapperContext);
+// setBusAddress()
+if (mapper && mapper.hasVramAddressHook && typeof mapper.notifyVramAddressChange === "function") {
+  mapper.notifyVramAddressChange(busAddr, this.getMapperContext());
 }
 
-// AI-NES Approach in PPU — method-presence guard
-if (typeof mapper.readNametable === "function") {
-    value = mapper.readNametable(addr, context, mapperContext);
+// readVram(), in the nametable address range
+if (mapper && typeof mapper.readNametable === "function") {
+  const value = mapper.readNametable(vramAddr, context, this.getMapperContext());
+  if (value !== null && value !== undefined) {
+    return value & 0xFF;
+  }
 }
+return this.vramMem[this.mirrorAddress(vramAddr)] & 0xFF;
 ```
 
-### Core Capabilities
+### How the boards use those paths
 
-| Capability Flag | Description | Gate Mechanism | Used By |
-| :--- | :--- | :--- | :--- |
-| `hasVramAddressHook` | Mapper needs per-address PPU bus notifications. Primary timing-critical gate. | `notifyVramAddressChange(addr, context)` | MMC3, MMC2, MMC4 |
-| `hasScanlineIrq` | Fallback A12 scanline-counter path (used when mapper lacks dedicated VRAM hook). | `scanlineCounter(context)` | — |
-| `hasChrLatch` | PPU bus snooping for latch-based CHR switching. | Mapper watches addresses via VRAM hook | MMC2, MMC4 |
-| `hasNametableOverride` | Mapper owns nametable data (ExRAM/fill). | PPU checks `typeof mapper.readNametable === "function"` | MMC5 |
-| `hasPpuA13ChrSwitch` | A13-based CHR bank selection for separate BG/sprite banks. | Mapper uses A13 to switch CHR banks | MMC5 |
+| Board | Trigger | Result |
+| --- | --- | --- |
+| MMC3, MMC6 and mapper 47 | The address hook observes A12 high after at least eight PPU clocks low while rendering is enabled. | Reloads or decrements the IRQ counter. The counter result, IRQ enable and revision determine whether it requests an interrupt. [Edge filter](../src/mappers/mapper004.js#L229-L253) · [IRQ counter](../src/mappers/mapper004.js#L337-L359) |
+| MMC2 | Left latch matches exactly `$0FD8` or `$0FE8`. Right latch matches `$1FD8–$1FDF` or `$1FE8–$1FEF`. | The triggering fetch uses the previous CHR mapping. The next address notification applies the pending 4 KB pages before checking for another match. [MMC2 latch](../src/mappers/mapper009.js#L101-L121) |
+| MMC4 | Left latch matches the full ranges `$0FD8–$0FDF` and `$0FE8–$0FEF`. The right ranges and deferred update match MMC2. | Different fine-Y rows can trigger the left latch on MMC4. [MMC4 latch](../src/mappers/mapper010.js#L43-L64) |
+| MMC5 | Both `ppuRead()` and `readNametable()` feed `_mapperReadVram()`. It counts nametable tile reads and recognizes repeated nametable addresses. | Uses the read sequence to select CHR banks, track scanlines and compare the scanline IRQ target. Nametable mapping can select either CIRAM page, ExRAM or fill data. [Read routing](../src/mappers/mapper005.js#L858-L871) · [Scanline detection and fetch count](../src/mappers/mapper005.js#L495-L545) |
 
-**Note:** `hasVramAddressHook` is automatically set by the base class when a mapper overrides `enableVramAddressHook() { return true; }`. The PPU calls `notifyVramAddressChange()` on every bus address change, which is how MMC3 detects A12 rising edges and how MMC2/MMC4 detect latch-triggering pattern addresses.
+**MMC5 CHR selection.** Set A uses registers `$5120–$5127`. Set B uses `$5128–$512B`. With 8×8 sprites, `_updateChrBanks()` always selects A. With 8×16 sprites, tile counts 32–39 select A. At other counts, rendering in-frame selects B. Outside the frame, those other counts select A when the last recorded CHR register is at or below `$5127`, and B otherwise. Reset and 8×8 mode clear the recorded register to zero. Reads labeled `bg` and `sprite` use the same selected bank at a given tile count. [Bank selection](../src/mappers/mapper005.js#L319-L365)
 
-### Mapper Hooks (No Flag Required)
+### Mapper capability flags
 
-These hook methods are called when present, guarded by `typeof` checks or always invoked:
+| Field | How the implementation uses it |
+| --- | --- |
+| `hasVramAddressHook` | BaseMapper sets this from `enableVramAddressHook()`. MMC2, MMC4 and the MMC3 family opt into address notifications. |
+| `hasScanlineIrq` | Enables the PPU's fallback A12 path when the address hook is disabled and `scanlineCounter(ctx)` exists. All built-in boards leave the fallback disabled. |
+| `hasChrLatch` | Defaults to false. MMC2 and MMC4 implement latching in their address callbacks. |
+| `hasNametableOverride` | Defaults to false. The debug nametable dump checks it. The renderer calls the nametable methods when present. |
+| `hasPpuA13ChrSwitch` | Defaults to false. MMC5 selects its CHR set using the sprite-size, fetch-count and frame-state rules above. |
+| `_hasCpuClockHook` | BaseMapper sets this from `enableCpuClockHook()`. Inside `cpuClock(cycles)` it gates one `processCpuClock()` call per elapsed cycle. MMC5 uses this for its PPU idle timer, and FME-7 uses it for its IRQ counter and sound chip. |
 
-- `ppuRead(addr, context, mapperContext)` and `ppuWrite(addr, value, context, mapperContext)` handle CHR ROM/RAM and context-specific fetches (`bg`, `sprite`, `attribute`, `cpu`).
-- `readNametable(addr, context, mapperContext)` and `setNametableByte(addr, value, mapperContext)` override nametable reads/writes (MMC5 ExRAM/fill).
-- `onPpuRegisterWrite(addr, value, mapperContext)` observes `$2000/$2001/$2006` for mapper state tracking.
-- `onEndScanline(scanline, mapperContext)` is called at cycle 4 when rendering is enabled, for scanline-based logic.
-- `onStartScanline(scanline, renderingEnabled, mapperContext)` is called at scanline start.
-- `processCpuClock()` via `cpuClock(cycles)` supports per-CPU-cycle timing (MMC5, FME-7).
-- `onNmiVectorRead()` supports NMI vector timing (MMC5).
+The three fields `hasChrLatch`, `hasNametableOverride` and `hasPpuA13ChrSwitch` are independent of PPU rendering dispatch. [Base flags](../src/mappers/mapper-base.js#L69-L96) · [CPU clock hook](../src/mappers/mapper-base.js#L214-L228) · [PPU fallback](../src/ppu.js#L500-L531) · [Debug nametable reads](../debug/debug.js#L179-L205)
 
-### Benefits
+### Other timing hooks
 
-1.  **Isolation:** MMC3 A12 timing is opt-in via `hasVramAddressHook`, so other mappers never touch that path.
-2.  **Extensibility:** New mappers slot in as isolated modules with explicit hooks and capabilities.
-3.  **Accuracy:** CHR reads flow through `ppuRead()` on every fetch, enabling latch-based mappers like MMC2/MMC4 to react to real PPU addresses.
+- The PPU forwards register writes that pass its warm-up check to `onPpuRegisterWrite(addr, value, ctx)`. MMC5 records the byte and reevaluates CHR banks on `$2000` writes. [Register writes](../src/ppu.js#L765-L780) · [MMC5 register tracking](../src/mappers/mapper005.js#L684-L692)
+- The PPU calls `onStartScanline(scanline, renderingEnabled, ctx)` at dot 0 of each line. It calls `onEndScanline(scanline, ctx)` at dot 4 of visible and pre-render lines when rendering is enabled. MMC5 inherits the empty scanline hooks. Its IRQ comes from `_detectScanlineStart()` during reads. [Scanline hooks](../src/ppu.js#L1364-L1370) · [Start of line](../src/ppu.js#L1462-L1469)
+- MMC5 refreshes an idle counter on PPU reads. Three mapper CPU clocks without a refresh clear its in-frame flag. Reads of the NMI vector at `$FFFA/$FFFB` go through its CPU register handler and clear in-frame and scanline IRQ state. [Idle counter](../src/mappers/mapper005.js#L694-L706) · [Vector reads](../src/mappers/mapper005.js#L842-L854)
 
 ## 2. CPU-Driven Timing Model
 
-To support advanced mappers like MMC5, which monitor the PPU bus to detect "In-Frame" status versus "VBlank" status, the emulator cannot run the CPU and PPU in large batches. They must be tightly interleaved.
+### The per-cycle pipeline
 
-### The Per-Cycle Pipeline
-
-ai-NES uses the CPU as the timing anchor. Every CPU memory access goes through cycle boundaries that clock the PPU and mapper in lockstep:
+A single instruction can fetch its opcode, read operands and write a PPU or mapper register on different CPU cycles. Interleaving the PPU with those accesses lets a board observe which fetches occurred before a register write took effect. In `CPU.memoryWrite()`, the write falls between the two clock boundaries. [Timed write](../src/cpu.js#L373-L382)
 
 ```javascript
-// src/cpu.js — simplified
-_startCycle() {
-  this.cycleCount++;
-  // Clock PPU (region-aware: 3 dots per CPU cycle for NTSC, accumulator-based for PAL)
-  this.nes.ppu.clockCpuCycle();
-  // Clock mapper hooks
-  const mapper = this.nes.mmap;
-  if (mapper) {
-    mapper.step(1);
-    if (mapper._hasCpuClockHook) mapper.cpuClock(1);
-  }
-}
-
-_endCycle() {
-  // NMI edge detection, IRQ level detection
-}
+this._startCycle(false);
+this._write(effectiveAddr, writeValue);
+this._endCycle(false);
 ```
 
-The main frame loop is therefore simple:
+1. `_startCycle()` increments the CPU counters and calls `ppu.clockCpuCycle()`. The PPU advances three dots on NTSC and Dendy, or sixteen dots per five CPU cycles on PAL. [Region timing](../src/ppu.js#L277-L319)
+2. The CPU calls the mapper's `step(1)` and `cpuClock(1)` methods when present. BaseMapper supplies an empty `step()` and checks its CPU-clock flag inside `cpuClock()` before invoking `processCpuClock()`.
+3. The CPU performs the bus read or write. For a PPU register write, the PPU has already advanced for that bus cycle.
+4. `_endCycle()` samples the NMI edge and IRQ level. [CPU bus cycles](../src/cpu.js#L275-L326) · [Timed accesses](../src/cpu.js#L361-L381) · [Mapper clocks](../src/mappers/mapper-base.js#L214-L228)
+
+For example, an NTSC `STA $2005` using absolute addressing takes four CPU cycles. By the time the scroll register receives the write on the fourth cycle, the PPU has advanced twelve dots. OAM DMA has its own timing path. It uses direct CPU reads to copy 256 bytes, then queues 513 or 514 halt cycles. [Scroll-write timing check](ACCURACY_IMPROVEMENTS.md#graphics-and-mapper-checks) · [OAM DMA](../src/ppu.js#L853-L872)
+
+### The frame loop
+
+`NES.frame()` can finish the current CPU step after the PPU delivers a frame. Each step accounts for its own PPU and mapper clocks, so the old external scheduler, `NES.catchUp()`, is empty. With sound enabled, the loop passes the elapsed cycles to the APU. [Frame loop](../src/nes.js#L155-L181)
 
 ```javascript
-// src/nes.js — frame()
-frame() {
-  ppu.startFrame();
-  while (!ppu.frameComplete && !this.break) {
-    const cpuCycles = cpu.step();  // internally clocks PPU + mapper
-    if (emulateSound) {
-      papu.clockFrameCounter(cpuCycles);
-    }
+ppu.startFrame();
+
+while (!ppu.frameComplete && !this.break) {
+  const cpuCycles = cpu.step();
+  if (emulateSound) {
+    papu.clockFrameCounter(cpuCycles);
   }
 }
 ```
 
-**`NES.catchUp()` is intentionally a no-op.** The old external catch-up path has been fully replaced by the CPU's internal per-cycle pipeline. There is no separate PPU scheduler — bus-visible events (PPU register IO, DMA, mapper register writes) happen in deterministic cycle order because PPU and mapper clocks are integrated into every CPU bus access.
-
-### Why This Matters
-
-- If a game writes to a PPU register or mapper address mid-instruction, the PPU is already advanced to the exact dot for that bus access.
-- MMC5's in-frame detection works because `onEndScanline()` fires at the correct cycle relative to PPU rendering.
-- A12 rising edges for MMC3 IRQs are detected at the precise cycle when the PPU bus address changes.
+At the start of scanline 240, `sendFrame()` passes the 256 × 240 RGB framebuffer to `nes.ui.writeFrame`, wired to the frontend's `onFrame`. The browser animation loop converts the copied pixels to opaque RGBA and calls `putImageData()`. NTSC VBlank starts separately at dot 1 of line 241. [Frame handoff](../src/ppu.js#L1395-L1407) · [Frontend copy](../src/nes-init.js#L88-L92) · [Canvas output](../src/nes-init.js#L326-L335)
 
 ## 3. AudioWorklet Pipeline
 
-Audio is handled on a dedicated thread using the `AudioWorklet` API, preventing UI jank or garbage collection pauses from causing audio glitches.
-
-### Architecture
+The emulator generates stereo samples on the main thread. An AudioWorklet consumes queued samples on the audio rendering thread, so playback can continue through a main-thread pause while samples remain in the ring. The APU uses the browser's sample rate, and the audio context requests the `playback` latency hint. [Audio initialization](../src/nes-init.js#L127-L136)
 
 ```text
-APU sample() -> batch (4096) -> postMessage -> AudioWorklet ring (8192)
-        ^                                  |
-        |                                  v
-    queue estimator <--- currentTime <--- output mix -> destination
+Main thread     APU.sample() → onAudioSample() → stereo batch → postMessage()
+                                                                    ↓
+Audio thread    destination ← gain node ← process() ← stereo ring buffer
 ```
 
-### Details
-
-- **Ring Buffer:** The worklet keeps an 8192-sample circular buffer for each stereo channel (power of two, configurable). Uses bitmask wrapping for zero-branch index arithmetic.
-- **Batching:** The main thread accumulates 4096 samples per channel before posting to the worklet via `postMessage`.
-- **Target Queue:** The main loop tracks queued samples using `audioCtx.currentTime` and keeps roughly 80ms of audio buffered, topping up with a few extra frames when needed to avoid underruns.
-- **Underrun Handling:** When the buffer runs dry, the last available sample fades linearly to silence to avoid audible clicks.
-- **Overrun Handling:** When writes catch up with reads, the oldest unread sample is dropped to maintain synchronization.
-- **Prefill:** On boot, a short prefill warms the queue before playback starts to prevent startup crackles.
-- **Latency Hint:** The `AudioContext` uses `latencyHint: 'playback'` to favor stability over minimal latency.
+- **Batching and ring capacity.** The main thread sends 4,096 samples per channel when a batch fills and flushes any partial batch at the end of an emulation update. The frontend configures the worklet with 8,192 slots per channel. The indices wrap with a bitmask, with one slot reserved to distinguish a full ring from an empty one. [Sample batching](../src/nes-init.js#L93-L103) · [Ring writes](../src/nes-init.js#L143-L165) · [Message format](../src/nes-init.js#L259-L271)
+- **Queue target and prefill.** The main thread estimates consumption from elapsed `audioCtx.currentTime` and the sample rate. It counts posted and still-batched samples toward an 80 ms target. At boot it runs up to eight emulated frames to prefill the queue. During normal playback it can run up to four extra frames per animation update. [Limits](../src/nes-init.js#L11-L15) · [Queue estimate](../src/nes-init.js#L221-L257) · [Animation loop](../src/nes-init.js#L313-L324) · [Prefill](../src/nes-init.js#L447-L453)
+- **Underruns and overruns.** If a render block runs short, the worklet fades its last available sample toward zero over the rest of that block. A block that starts empty produces silence. If a write would overtake the read index, the worklet drops the oldest unread sample. [Worklet processor](../src/nes-init.js#L152-L202)
 
 ## 4. Expansion Audio Mixing
 
-Expansion audio is modeled as optional sources that register with the APU. This keeps mapper audio code isolated while still feeding the main mix:
+Each expansion board owns its sound registers and synthesis. The APU handles clocking registered sources and mixing them into the browser's stereo output.
 
-1. A mapper creates an expansion audio module and registers it via `papu.setExpansionAudioSource(name, source)`.
-2. The APU clocks expansion sources (`source.clock(1)`) alongside its own channels each CPU cycle.
-3. Expansion `getSample()` output is summed into the final stereo mix with per-channel panning weights, before DC removal.
-
-Current implementations:
+1. Loading a ROM clears the previous cartridge's expansion sources. A mapper registers its sound module with `papu.setExpansionAudioSource(name, source)`. A source supplies `getSample()` to contribute audio and can implement `clock(cycles)` to advance its internal state. [ROM load](../src/nes.js#L224-L239) · [Source registration](../src/apu.js#L831-L841)
+2. With sound enabled, the APU calls `source.clock(1)` for each elapsed CPU cycle when the source implements it. The MMC5 and Sunsoft 5B mapper CPU hooks also clock their registered audio object. [APU clock](../src/apu.js#L1065-L1080) · [MMC5](../src/mappers/mapper005.js#L694-L705) · [Sunsoft 5B](../src/mappers/mapper069.js#L413-L424)
+3. When the expansion channel is active, the APU sums the sources' `getSample()` values, applies the expansion channel's left and right panning weights, and adds the result to the native mix before DC removal. [Stereo mix](../src/apu.js#L1121-L1145)
 
 | Mapper | Module | Status |
 | :--- | :--- | :--- |
-| 69 (Sunsoft 5B) | `Sunsoft5BAudio` | Active — 3-channel tone generator with envelope, returns real audio samples |
-| 5 (MMC5) | `Mmc5Audio` | Stub — register state tracked, `getSample()` returns 0 |
-
-This allows mapper-specific audio without coupling mapper logic to the APU internals. Adding a new expansion audio source requires only implementing `clock(cycles)` and `getSample()` and registering with the APU.
+| 69 (Sunsoft 5B) | `Sunsoft5BAudio` | Synthesizes three tone channels with noise and envelope control. [Generator and sample output](../src/mappers/mapper069.js#L205-L249) |
+| 5 (MMC5) | `Mmc5Audio` | Stores audio register writes. Its clock method is empty and `getSample()` returns zero. [Register and sample methods](../src/mappers/mapper005.js#L3-L42) |
 
 ## 5. Debug Snapshot (F9)
 
-The debug module (`debug/debug.js`, bound to F9 by default) captures state at **scanline 241** and outputs a comprehensive snapshot to the console:
+F9 requests a console dump at dot 0 of the configured scanline (241 by default). On NTSC this is one dot before VBlank flag assertion. To compare with Mesen, use the same ROM and match the scanline and dot. [Frontend trigger](../src/nes-init.js#L109-L122) · [Snapshot sections](../debug/debug.js#L39-L65)
 
-- PPU registers, scroll info, VRAM address state
-- Nametables, attribute tables, palette, OAM
-- CHR ROM/RAM samples
-- MMC5-specific state when a Mapper 005 ROM is loaded (PRG/CHR modes, ExRAM, split-screen, IRQ, audio registers, internal timing state)
-
-Output format follows Mesen-comparable style for reference comparison during accuracy checks.
+- **PPU registers and scroll.** The dump prints control and mask bits, the current and temporary VRAM addresses (`v` and `t`), fine X and the write toggle. The displayed PPUSTATUS comes from the CPU's debug memory mirror. Displaying PPUDATA performs a live `readVRAM(v)`, which can advance mapper state. [Register dump](../debug/debug.js#L93-L146)
+- **Graphics memory.** The dump samples two tile rows and the attribute table from each nametable, prints the palette and the first eight OAM entries, and decodes the first two sprites. The CHR section reads 64 bytes at each pattern-table base directly from `ppu.vramMem`. A mapper's active CHR banks can contain different bytes. [CHR samples](../debug/debug.js#L70-L88) · [Nametables](../debug/debug.js#L159-L210) · [Palette and OAM](../debug/debug.js#L219-L294)
+- **MMC5 state.** For `Mapper005`, the formatter lists PRG/CHR modes and banks, ExRAM, fill and split settings, IRQ and multiplier registers, and internal timing fields. Some legacy field names yield defaults. The formatter's audio section expects `mmc5Audio`, while the current mapper stores `_audio`. In the browser console, `nes.mmap.toJSON().mapper005` exposes the mapper's bank and timing state and `nes.mmap.toJSON().mapper005.audio` exposes its saved audio registers. [MMC5 formatter](../debug/debug.js#L301-L485) · [Serialized MMC5 fields](../src/mappers/mapper005.js#L874-L926) · [Debug guide](DEBUG_INTEGRATION.md)
